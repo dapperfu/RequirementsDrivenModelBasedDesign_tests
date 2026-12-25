@@ -6,6 +6,8 @@ binding comparison table with real results.
 """
 from __future__ import annotations
 
+import fcntl
+import os
 import shutil
 import subprocess
 import time
@@ -14,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from conftest import call_or_na
-from sil import timing, xcp_backends
+from sil import canbus, timing, xcp_backends
 from sil.signals import Signals
 
 pytestmark = pytest.mark.xcp_backend
@@ -27,13 +29,21 @@ def demo(can_iface, can_rec):
     exe = shutil.which("xcp_demo_c") or "/opt/xcp-tools/bin/xcp_demo_c"
     if not Path(exe).is_file() or not DEMO_A2L.is_file():
         pytest.skip("missing tool xcp_demo_c or its A2L")
+    # xcp_demo_c also binds TCP/UDP 5555, so one instance per host at a time
+    canbus.LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    lock = os.open(canbus.LOCK_DIR / "xcp_demo.lock", os.O_CREAT | os.O_RDWR, 0o644)
+    fcntl.flock(lock, fcntl.LOCK_EX)
     p = subprocess.Popen([exe, can_iface, hex(CMD), hex(RES)], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
     time.sleep(0.3)
     can_rec.mark("demo server started")
-    yield can_iface
-    p.terminate()
-    p.wait(5)
+    try:
+        yield can_iface
+    finally:
+        p.terminate()
+        p.wait(5)
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        os.close(lock)
 
 
 @pytest.fixture
