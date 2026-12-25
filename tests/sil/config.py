@@ -79,6 +79,14 @@ class Config:
         return _env_path("QEMU_SIL", "/opt/e200_toolchain/bin/qemu-eabivle-sil")
 
     @property
+    def qemu_system(self) -> Path:
+        return _env_path(
+            "QEMU_SYSTEM",
+            shutil.which("qemu-system-e200")
+            or "/projects/qemu/qemu-powerpc-e200-eabi/build/qemu-system-e200",
+        )
+
+    @property
     def devkit_sil(self) -> Path:
         return _env_path("DEVKIT_SIL", shutil.which("devkit-mpc5744p-sil") or "devkit-mpc5744p-sil")
 
