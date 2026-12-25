@@ -113,6 +113,8 @@ class Config:
     xcp_cmd_id: int = int(os.environ.get("SIL_XCP_CMD_ID", "0x555"), 0)
     xcp_res_id: int = int(os.environ.get("SIL_XCP_RES_ID", "0x556"), 0)
     heartbeat_id: int = int(os.environ.get("SIL_HEARTBEAT_ID", "0x100"), 0)
+    # 16 hex digits: when set, the machine runs sil-strict=on with this netlist
+    map_hash: str = os.environ.get("SIL_MAP_HASH", "")
     gdb_base_port: int = int(os.environ.get("SIL_GDB_PORT", "1234"))
 
     # benchmark: virtual seconds per run

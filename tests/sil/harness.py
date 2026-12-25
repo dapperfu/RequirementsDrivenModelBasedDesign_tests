@@ -63,7 +63,7 @@ class Machine:
 
     def argv(self) -> list[str]:
         sleep = "off" if self.speed == "max" else "on"
-        machine = "devkit-mpc5744p,sil=sil,sil-strict=on"
+        machine = "devkit-mpc5744p,sil=sil" + (",sil-strict=on" if CFG.map_hash else "")
         argv = [str(CFG.qemu_system), "-display", "none", "-nodefaults",
                 "-icount", f"shift=4,sleep={sleep}",
                 "-chardev", f"socket,id=sil,path={self.sil_sock},server=on,wait=off",
@@ -120,60 +120,72 @@ class Machine:
         return reply["return"]
 
 
+THRESHOLD_V = 1.65  # digital level of a recorded voltage (3.3 V I/O)
+
+
 @dataclass
 class SilCtl:
+    """qemu-eabivle-sil, one CLI call per bridge session.
+
+    The bridge lets go of every level a session drove when it disconnects,
+    so stimulus and recording run in one session (`session`), and levels
+    that must stay while XCP reads happen run in a background session
+    (`hold`).
+    """
     sock: Path
     qmp_sock: Path | None = None
 
     @staticmethod
     def name(pin: str) -> str:
-        """Function name (PWM0) -> bridge name (J1-5); bridge names pass through."""
+        """Function (PWM0) -> bridge id (pad:PD10); ids pass through."""
         from .catalog import board_name
-        return pin if pin[:1] == "J" and "-" in pin or ":" in pin else board_name(pin)
+        return pin if ":" in pin else board_name(pin)
 
-    def run(self, *args: str, timeout: float = 120.0) -> str:
+    def argv(self, *args: str) -> list[str]:
         argv = [str(CFG.qemu_sil), "--socket", str(self.sock)]
         if self.qmp_sock:
             argv += ["--qmp", str(self.qmp_sock)]
-        argv += list(args)
-        res = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        if CFG.map_hash:
+            argv += ["--map-hash", CFG.map_hash]
+        return argv + list(args)
+
+    def run(self, *args: str, timeout: float = 120.0) -> str:
+        res = subprocess.run(self.argv(*args), capture_output=True, text=True, timeout=timeout)
         if res.returncode:
             raise HarnessError(f"{' '.join(args)}: {res.stderr.strip() or res.stdout.strip()}")
         return res.stdout
 
+    # -- state -------------------------------------------------------------
     def info(self) -> str:
         return self.run("info")
 
-    def pins(self) -> list[str]:
-        return [ln.split()[0] for ln in self.run("pin", "list").splitlines() if ln.strip()]
+    def pins(self) -> set[str]:
+        """Every id the board reports: pad:PD10 and net:... forms."""
+        ids = set()
+        for ln in self.run("pin", "list").splitlines():
+            ids |= {t.strip("()") for t in ln.split() if ":" in t}
+        return ids
 
-    def get(self, pin: str) -> str:
-        return self.run("pin", "get", self.name(pin)).strip().split()[-1]
+    def pad(self, pin: str) -> str:
+        """Pad name the recordings use for a pin (PF12 for net:PB_SW1)."""
+        cache = self.__dict__.setdefault("_pads", {})
+        if pin not in cache:
+            cache[pin] = self.state(pin)["pad"]
+        return cache[pin]
 
-    def set(self, pin: str, state: str | int) -> None:
-        self.run("pin", "set", self.name(pin), str(state))
+    def state(self, pin: str) -> dict:
+        return json.loads(self.run("pin", "get", self.name(pin)))
 
-    def release(self, pin: str) -> None:
-        self.run("pin", "release", self.name(pin))
+    def get(self, pin: str) -> int:
+        return 1 if self.state(pin)["value"] == "high" else 0
 
-    def analog(self, pin: str, volts: float) -> None:
-        self.run("analog", "set", self.name(pin), f"{volts:.6f}")
+    def volts(self, pin: str) -> float:
+        return self.state(pin)["uv"] / 1e6
 
-    def fault(self, pin: str, kind: str, at: str = "0s", duration: str = "10ms") -> None:
-        self.run("fault", "inject", "--type", kind, "--at", at, "--duration", duration, self.name(pin))
-
-    def pwm(self, pin: str, hz: float, duty_pct: float = 50, duration: str = "1s") -> None:
-        self.run("generate", "pwm", "--frequency", f"{hz}Hz", "--duty", f"{duty_pct}%",
-                 "--duration", duration, self.name(pin), timeout=600)
-
-    def drive(self, events: list[tuple[float, str, float]], kind: str = "digital",
-              tail: str = "0ms") -> None:
-        """Play (time s, pin, value) events in virtual time through `replay`.
-
-        A CSV trace and its channel map are generated: one column per pin.
-        """
-        pins = sorted({p for _, p, _ in events})
+    # -- stimulus + recording ------------------------------------------------
+    def _trace(self, events: list[tuple[float, str, float]], kind: str) -> tuple[Path, Path]:
         d = Path(tempfile.mkdtemp(prefix="drive-"))
+        pins = sorted({p for _, p, _ in events})
         rows: dict[float, dict[str, float]] = {}
         for t, p, v in sorted(events):
             rows.setdefault(t, {})[p] = v
@@ -182,16 +194,36 @@ class SilCtl:
             w.writerow(["time_s"] + pins)
             for t, vals in rows.items():
                 w.writerow([f"{t:.9f}"] + [vals.get(p, "") for p in pins])
-        chans = "".join(f"  - source: {p}\n    pin: {self.name(p)}\n    kind: {kind}\n    missing: hold\n"
+        unit = "    unit: V\n" if kind == "analog" else ""
+        chans = "".join(f"  - source: {p}\n    pin: {self.name(p)}\n    kind: {kind}\n{unit}    missing: hold\n"
                         for p in pins)
-        (d / "map.yaml").write_text(
-            f"time_column: time_s\ntime_unit: s\ninterpolation: zoh\nrelease_at_end: false\nchannels:\n{chans}")
-        self.run("replay", "--map", str(d / "map.yaml"), "--tail", tail, str(d / "trace.csv"), timeout=900)
+        (d / "map.yaml").write_text("time_column: time_s\ntime_unit: s\ninterpolation: zoh\n"
+                                    f"release_at_end: false\nchannels:\n{chans}")
+        return d / "trace.csv", d / "map.yaml"
 
-    def replay_capture(self, capture: "Capture", src: str, dst: str) -> None:
-        """Harness loopback: play the edges recorded on src onto dst."""
-        t0 = capture.edges[src][0][0] if capture.edges.get(src) else 0.0
-        self.drive([(t - t0, dst, v) for t, v in capture.edges.get(src, [])])
+    def _replay_args(self, events, kind, tail, record, out) -> list[str]:
+        if not events:  # replay needs one op: re-drive nothing, hold the idle level
+            events = [(0.0, record[0], 0)] if record else []
+        trace, mapping = self._trace(events, kind)
+        args = ["replay", "--map", str(mapping), "--tail", tail]
+        if record:
+            args += ["--pins", ",".join(self.name(p) for p in record), "--output", str(out)]
+        return args + [str(trace)]
+
+    def session(self, out: Path, events: list[tuple[float, str, float]] = (),
+                record: list[str] = (), duration: float = 0.0, kind: str = "digital") -> "Capture":
+        """Play (t s, pin, value) events and record pins in one session.
+
+        Recording runs for `duration` s of virtual time after the last event.
+        """
+        events, record = list(events), list(record)
+        self.run(*self._replay_args(events, kind, f"{int(duration * 1e6)}us", record, out),
+                 timeout=900)
+        return Capture.load(out, {p: self.pad(p) for p in record})
+
+    def drive(self, events, kind: str = "digital", tail: str = "0ms") -> None:
+        events = list(events)
+        self.run(*self._replay_args(events, kind, tail, [], None), timeout=900)
 
     def capture(self, out: Path, pins: list[str] | None = None, duration: str = "1s",
                 lockstep: bool = True) -> "Capture":
@@ -199,38 +231,95 @@ class SilCtl:
         args += ["--pins", ",".join(map(self.name, pins))] if pins else ["--all-pins"]
         if lockstep:
             args.append("--lockstep")
-        self.run(*args, timeout=600)
-        cap = Capture.load(out)
-        for fn in pins or []:  # look up by the names the test asked for
-            if fn not in cap.edges and self.name(fn) in cap.edges:
-                cap.edges[fn] = cap.edges[self.name(fn)]
-        return cap
+        self.run(*args, timeout=900)
+        return Capture.load(out, {p: self.pad(p) for p in pins or []})
+
+    def hold(self, levels: dict[str, float], kind: str = "digital", seconds: float = 3600.0) -> "Hold":
+        """Keep `levels` driven while the with-block runs (XCP reads etc.)."""
+        args = self._replay_args([(0.0, p, v) for p, v in levels.items()], kind,
+                                 f"{int(seconds)}s", [], None)
+        return Hold(self.argv(*args))
+
+    def pwm(self, pin: str, hz: float, duty_pct: float = 50, duration: str = "1s") -> None:
+        self.run("generate", "pwm", "--frequency", f"{hz}Hz", "--duty", f"{duty_pct}%",
+                 "--duration", duration, "--lockstep", self.name(pin), timeout=900)
+
+    def fault(self, pin: str, kind: str, at: str = "0s", duration: str = "10ms") -> None:
+        self.run("fault", "inject", "--type", kind, "--at", at, "--duration", duration,
+                 "--lockstep", self.name(pin))
+
+    def replay_capture(self, capture: "Capture", src: str, dst: str, record: list[str],
+                       out: Path, tail: float = 0.0) -> "Capture":
+        """Harness loopback: play src's recorded edges onto dst, recording."""
+        e = capture.edges.get(src, [])
+        t0 = e[0][0] if e else 0.0
+        return self.session(out, [(t - t0, dst, v) for t, v in e], record, tail)
 
     def measure(self, capture: Path, pin: str) -> str:
         return self.run("measure", "pin", "--pin", self.name(pin), str(capture))
 
 
+class Hold:
+    """A background replay that keeps levels on the board until exit."""
+
+    def __init__(self, argv: list[str]) -> None:
+        self.argv = argv
+
+    def __enter__(self) -> "Hold":
+        self.proc = subprocess.Popen(self.argv, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        time.sleep(0.2)
+        if self.proc.poll() is not None:
+            raise HarnessError(f"hold failed: {self.proc.stderr.read().decode()}")
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.proc.terminate()
+        self.proc.wait(5)
+
+
 @dataclass
 class Capture:
-    """Edges per pin from a one-row-per-change CSV capture (time in s)."""
+    """Recorded levels per pin from a qemu-sil long-format CSV
+    (simulation_time_ns, pin, signal_type, value, unit).
+
+    edges[pin]  = [(t s, 0|1), ...] digital level changes
+    volts[pin]  = [(t s, V), ...]   every recorded sample
+    Keys are the CSV pad names and also the names the test asked for.
+    """
     path: Path
     edges: dict[str, list[tuple[float, float]]]
+    volts: dict[str, list[tuple[float, float]]]
+    conflicts: list[tuple[float, str]] = field(default_factory=list)
 
     @classmethod
-    def load(cls, path: Path) -> "Capture":
+    def load(cls, path: Path, asked: dict[str, str] | None = None) -> "Capture":
+        volts: dict[str, list[tuple[float, float]]] = {}
         edges: dict[str, list[tuple[float, float]]] = {}
+        conflicts: list[tuple[float, str]] = []
+        scale = {"uV": 1e-6, "mV": 1e-3}
         with open(path, newline="") as f:
-            rows = csv.DictReader(f)
-            tcol = rows.fieldnames[0]
-            last: dict[str, str] = {}
-            for row in rows:
-                t = float(row[tcol])
-                for pin, val in row.items():
-                    if pin == tcol or val in ("", None) or last.get(pin) == val:
+            for row in csv.DictReader(f):
+                t = int(row["simulation_time_ns"]) / 1e9
+                raw = row["value"]
+                if raw in ("high", "low"):
+                    v = 3.3 if raw == "high" else 0.0
+                else:
+                    try:
+                        v = float(raw) * scale.get(row.get("unit", ""), 1)
+                    except ValueError:  # contention ("conflict") and other states
+                        conflicts.append((t, row["pin"]))
                         continue
-                    last[pin] = val
-                    edges.setdefault(pin, []).append((t, float(val)))
-        return cls(Path(path), edges)
+                volts.setdefault(row["pin"], []).append((t, v))
+                level = 1.0 if v > THRESHOLD_V else 0.0
+                e = edges.setdefault(row["pin"], [])
+                if not e or e[-1][1] != level:
+                    e.append((t, level))
+        cap = cls(Path(path), edges, volts, conflicts)
+        for fn, col in (asked or {}).items():  # alias by the requested name
+            for d in (cap.edges, cap.volts):
+                if col in d and fn not in d:
+                    d[fn] = d[col]
+        return cap
 
     def rising(self, pin: str) -> list[float]:
         e = self.edges.get(pin, [])
