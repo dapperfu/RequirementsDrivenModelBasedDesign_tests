@@ -23,7 +23,7 @@ requirement UID in `reqs/**/*.sdoc`, plus an evidence report.
 - [x] pyproject.toml (uv) with dependencies
 - [x] tests/sil/config.py: central paths, environment overrides
 - [x] tests/sil helpers: harness, can, xcp backends, capture, evidence
-- [ ] tests/conftest.py fixtures
+- [x] tests/conftest.py fixtures
 - [ ] SIL-01..34 test modules
 - [ ] Per-pin tests from pins.csv
 - [ ] Requirement tests from sdoc
