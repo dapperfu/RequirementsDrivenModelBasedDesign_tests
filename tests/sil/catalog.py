@@ -142,3 +142,13 @@ LOOPBACKS: tuple[tuple[str, str], ...] = (
     ("PWM0", "CAP0"), ("PWM1", "CAP1"),
     ("UART_TX", "UART_RX"),
 )
+
+
+def board_name(function: str) -> str:
+    """qemu-sil name for a logical function: its J pin (J1-05 -> J1-5),
+    else a board part (SW1, LED_R -> part:SW1)."""
+    for p in pins():
+        if p.function == function:
+            hdr, num = p.connector.split("-")
+            return f"{hdr}-{int(num)}"
+    return f"part:{function}"
