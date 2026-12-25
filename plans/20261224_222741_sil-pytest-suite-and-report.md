@@ -26,7 +26,7 @@ requirement UID in `reqs/**/*.sdoc`, plus an evidence report.
 - [x] tests/conftest.py fixtures
 - [x] SIL-01..34 test modules
 - [x] Per-pin tests from pins.csv
-- [ ] Requirement tests from sdoc
+- [x] Requirement tests from sdoc
 - [ ] Benchmarks (max vs wall clock)
 - [ ] Report generator (tools/report.py)
 - [ ] Makefile entry point and README

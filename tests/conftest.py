@@ -186,6 +186,12 @@ def pytest_sessionfinish(session, exitstatus):
     subprocess.run([sys.executable, str(CFG.root / "tools/report.py")], check=False)
 
 
+def pytest_collection_modifyitems(config, items):
+    """Requirement verdicts read SIL evidence, so they run last."""
+    items.sort(key=lambda it: it.nodeid.startswith("tests/test_requirements.py")
+               or "test_requirements.py" in it.nodeid)
+
+
 def pytest_addoption(parser):
     parser.addoption("--no-sil-report", action="store_true",
                      help="do not build build/report/index.html at the end")
