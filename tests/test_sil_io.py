@@ -210,10 +210,16 @@ def test_sil12_can1_tx_rx(machine, sig, names, can_iface, can_rec, evidence):
     n = names["can1"]
     rx0 = int(sig.read(n["rx_count"]))
     with can.Bus(interface="socketcan", channel=can_iface) as bus:
-        frames = [can.Message(arbitration_id=0x200 + i, data=bytes(range(dlc)), is_extended_id=False)
-                  for i, dlc in enumerate((0, 1, 8))]
+        # Purpose: Send the frames FlexCAN_1 is configured to receive.
+        # Rationale: The AgenticMBD Can1Rx block accepts only 0x301 (mask 0x7FF); other IDs are filtered.
+        # Reference: Req: IRS005
+        frames = [can.Message(arbitration_id=0x301, data=bytes(range(dlc)), is_extended_id=False)
+                  for dlc in (0, 1, 8)]
+        # Purpose: Give each frame its own 20 ms receive job.
+        # Rationale: Can1Rx reads one mailbox per job, so back-to-back frames overwrite each other.
         for f in frames:
             bus.send(f)
+            time.sleep(0.1)
         time.sleep(0.2)
         assert int(sig.read(n["rx_count"])) - rx0 == len(frames)
         tx0 = int(sig.read(n["tx_count"]))
