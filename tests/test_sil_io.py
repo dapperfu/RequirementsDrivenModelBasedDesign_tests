@@ -118,11 +118,10 @@ def test_sil07_gpio_loopback(machine, sig, names, evidence):
     for mask in range(16):
         sig.write(n["out_mask"], mask)
         advance(machine, evidence, "settle", 0.02, outs)
-        for i in range(4):  # loop outputs back onto inputs through the bridge
-            level = machine.ctl.get(outs[i])
-            machine.ctl.set(ins[i], level)
-        advance(machine, evidence, "sample", 0.02, ins)
-        got = int(sig.read(n["in_mask"]))
+        levels = {ins[i]: machine.ctl.get(outs[i]) for i in range(4)}
+        with machine.ctl.hold(levels):  # loop outputs back onto inputs
+            time.sleep(0.2)
+            got = int(sig.read(n["in_mask"]))
         rows.append([f"{mask:04b}", f"{got:04b}"])
         assert got == mask
     evidence.table("GPIO loopback", ["out mask", "gpio_in"], rows)
@@ -136,13 +135,13 @@ def test_sil08_external_adc(ch, code, machine, sig, names, evidence):
     n = names["adc"]
     full = (1 << n["bits"]) - 1
     other = 1 - ch
-    machine.ctl.analog(n["pins"][other], n["vref"] / 2)
-    machine.ctl.analog(n["pins"][ch], code / full * n["vref"])
-    advance(machine, evidence, "settle", 0.02, [])
-    assert int(sig.read(n["raw"][ch])) == code
-    assert abs(int(sig.read(n["raw"][other])) - 2048) <= 1, "channels not independent"
-    if ch == 0:
-        assert sig.read(n["pot"]) == pytest.approx(code / full, abs=1e-6)
+    levels = {n["pins"][other]: n["vref"] / 2, n["pins"][ch]: code / full * n["vref"]}
+    with machine.ctl.hold(levels, kind="analog"):
+        time.sleep(0.2)
+        assert int(sig.read(n["raw"][ch])) == code
+        assert abs(int(sig.read(n["raw"][other])) - 2048) <= 1, "channels not independent"
+        if ch == 0:
+            assert sig.read(n["pot"]) == pytest.approx(code / full, abs=1e-6)
 
 
 # ------------------------------------------------------------------ SIL-09
@@ -154,11 +153,23 @@ def test_sil09_capture_loopback(hz, pct, machine, sig, names, evidence):
     for ch in range(2):
         sig.write(p["freq"][ch], hz)
         sig.write(p["duty"][ch], pct * 10)
-    cap = advance(machine, evidence, "loop", max(5 / hz, 0.02), ["PWM0", "PWM1", "CAP0", "CAP1"])
+    out = advance(machine, evidence, "pwm", max(5 / hz, 0.02), ["PWM0", "PWM1"])
+    events = []
+    for ch in range(2):  # harness loopback PWMn -> CAPn, repeated for 2 s
+        e = out.edges.get(f"PWM{ch}", [])
+        if len(e) < 3:
+            pytest.fail(f"PWM{ch} has no edges at {hz} Hz")
+        span = e[-1][0] - e[0][0]
+        reps = int(2.0 / span) + 1
+        events += [(t - e[0][0] + r * span, f"CAP{ch}", v) for r in range(reps) for t, v in e[:-1]]
+    with machine.ctl.background(events):
+        time.sleep(0.5)
+        got = [(sig.read(c["freq"][ch]), sig.read(c["duty"][ch])) for ch in range(2)]
+    cap = out
     for ch in range(2):
         ref_period, ref_duty = cap.period_duty(f"PWM{ch}")
-        assert sig.read(c["freq"][ch]) == pytest.approx(1 / ref_period, rel=1e-3, abs=1)
-        assert sig.read(c["duty"][ch]) == pytest.approx(ref_duty * 1000, abs=1)
+        assert got[ch][0] == pytest.approx(1 / ref_period, rel=1e-3, abs=1)
+        assert got[ch][1] == pytest.approx(ref_duty * 1000, abs=1)
 
 
 # ------------------------------------------------------------------ SIL-10
@@ -166,11 +177,10 @@ def test_sil09_capture_loopback(hz, pct, machine, sig, names, evidence):
 @pytest.mark.parametrize("level", [0, 1])
 def test_sil10_capture_missing_edges(level, machine, sig, names, evidence):
     c = names["capture"]
-    machine.ctl.set("CAP0", level)  # override the loopback: constant input
-    advance(machine, evidence, "stuck", 0.5, ["CAP0"])
-    assert int(sig.read(c["valid"][0])) == 0, "stale valid capture after timeout"
+    with machine.ctl.hold({"CAP0": level}):  # constant input: no edges
+        time.sleep(1.0)
+        assert int(sig.read(c["valid"][0])) == 0, "stale valid capture after timeout"
     assert machine.proc.poll() is None
-    machine.ctl.release("CAP0")
 
 
 # ------------------------------------------------------------------ SIL-11
