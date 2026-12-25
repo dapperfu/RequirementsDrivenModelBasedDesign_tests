@@ -236,9 +236,24 @@ class SilCtl:
 
     def hold(self, levels: dict[str, float], kind: str = "digital", seconds: float = 3600.0) -> "Hold":
         """Keep `levels` driven while the with-block runs (XCP reads etc.)."""
-        args = self._replay_args([(0.0, p, v) for p, v in levels.items()], kind,
-                                 f"{int(seconds)}s", [], None)
-        return Hold(self.argv(*args))
+        return self.background([(0.0, p, v) for p, v in levels.items()], kind, seconds)
+
+    def background(self, events, kind: str = "digital", seconds: float = 3600.0) -> "Hold":
+        """Play events, then hold the last levels, while the with-block runs.
+
+        The bridge serves no other CLI session meanwhile: check results
+        over XCP inside the block, or record with `session` afterwards.
+        """
+        return Hold(self.argv(*self._replay_args(list(events), kind, f"{int(seconds)}s", [], None)))
+
+    @staticmethod
+    def square(pin: str, hz: float, seconds: float, duty: float = 0.5) -> list[tuple[float, str, int]]:
+        """Events of a square wave, for background() and session()."""
+        period, out, t = 1 / hz, [], 0.0
+        while t < seconds:
+            out += [(t, pin, 1), (t + duty * period, pin, 0)]
+            t += period
+        return out
 
     def pwm(self, pin: str, hz: float, duty_pct: float = 50, duration: str = "1s") -> None:
         self.run("generate", "pwm", "--frequency", f"{hz}Hz", "--duty", f"{duty_pct}%",
