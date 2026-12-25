@@ -2,43 +2,50 @@
 # (docs/design/index.html Rev 0.2) implies; when the generated A2L in
 # build/ names a signal differently, change it here, not in the tests.
 # A name missing from the A2L skips only the checks that use it.
+# `base[i]` is element i of a 1-D A2L array object (tests/sil/signals.py).
+# Mapped to AgenticMBD (build/AgenticMBD.a2l). Rates: dk_rt_prof[0..5] are the 1, 5, 10, 20,
+# 100 and 1000 ms tasks; heartbeat and slow share the 100 ms task. Names still in design
+# spelling below have no source in the model and skip: cal_trace_mode (SSS013 keeps the trace
+# mode a build constant), rt_pit_count (the PIT block gives elapsed ticks, not events), the
+# overflow counters, cal_can1_tx_request (CAN1 transmits periodically), alg_fft_mag and
+# alg_solver_iter/status (the slow model exposes only the peak bin and the root).
 
 [rtos]                       # SIL-03, SIL-20..23
-release_count = { adc = "rt_release_adc", fast = "rt_release_fast", control = "rt_release_control", heartbeat = "rt_release_heartbeat", peripheral = "rt_release_peripheral", slow = "rt_release_slow", diagnostics = "rt_release_diag" }
+release_count = { adc = "dk_rt_prof[0].steps", fast = "dk_rt_prof[1].steps", control = "dk_rt_prof[2].steps", heartbeat = "dk_rt_prof[4].steps", peripheral = "dk_rt_prof[3].steps", slow = "dk_rt_prof[4].steps", diagnostics = "dk_rt_prof[5].steps" }
 expected_10s  = { adc = 10000, fast = 2000, control = 1000, heartbeat = 100, peripheral = 500, slow = 100, diagnostics = 10 }
 period_ms     = { adc = 1, fast = 5, control = 10, heartbeat = 100, peripheral = 20, slow = 100, diagnostics = 1000 }
-deadline_miss = "rt_deadline_miss_slow"
+deadline_miss = "slow_overruns"
 trace_mode    = "cal_trace_mode"          # 0 disabled, 1 application, 2 scheduler
-workload      = "cal_workload"
-stm_now       = "rt_stm_now"
+workload      = "workload"
+stm_now       = "stm_now"
 pit_count     = "rt_pit_count"
 
 [pwm]                        # SIL-05, SIL-06
-freq = ["cal_pwm0_freq_hz", "cal_pwm1_freq_hz", "cal_pwm2_freq_hz", "cal_pwm3_freq_hz"]
-duty = ["cal_pwm0_duty_pm", "cal_pwm1_duty_pm", "cal_pwm2_duty_pm", "cal_pwm3_duty_pm"]
+freq = ["pwm_hz[0]", "pwm_hz[1]", "pwm_hz[2]", "pwm_hz[3]"]
+duty = ["pwm[0]", "pwm[1]", "pwm[2]", "pwm[3]"]
 pins = ["PWM0", "PWM1", "PWM2", "PWM3"]
 default_hz = [1000, 2000, 3000, 4000]
 freq_range = [1, 20000]
 duty_range = [0, 1000]
 
 [gpio]                       # SIL-07
-out_mask = "cal_gpio_out"
+out_mask = "gpio_out"
 in_mask  = "gpio_in"
 
 [adc]                        # SIL-08
-raw = ["adc_ext0_raw", "adc_ext1_raw"]
+raw = ["adc_ext[0]", "adc_ext[1]"]
 pot = "pot_norm"
 pins = ["ADC_EXT0", "ADC_EXT1"]
 vref = 3.3
 bits = 12
 
 [capture]                    # SIL-09, SIL-10
-freq = ["cap0_freq_hz", "cap1_freq_hz"]
-duty = ["cap0_duty_pm", "cap1_duty_pm"]
-valid = ["cap0_valid", "cap1_valid"]
+freq = ["capture_hz[0]", "capture_hz[1]"]
+duty = ["capture_permille[0]", "capture_permille[1]"]
+valid = ["capture_valid[0]", "capture_valid[1]"]
 
 [compare]                    # SIL-11
-freq = ["cal_compare0_freq_hz", "cal_compare1_freq_hz"]
+freq = ["compare_hz[0]", "compare_hz[1]"]
 pins = ["COMPARE0", "COMPARE1"]
 default_hz = [100, 200]
 
@@ -53,24 +60,24 @@ rx_count = "uart_rx_count"
 overflow = "uart_rx_overflow"
 
 [heartbeat]                  # SIL-15, SIL-28
-counter = "heartbeat_counter"
+counter = "heartbeat"
 
 [alg]                        # SIL-24..27
 pot_override = "cal_pot_override"
 pot_override_enable = "cal_pot_override_en"
 iir_out = "alg_iir_out"
-pid_out = "alg_pid_out"
+pid_out = "algorithm_out"
 fft_mag = "alg_fft_mag"
 solver_iter = "alg_solver_iter"
 solver_status = "alg_solver_status"
 solver_out = "alg_solver_out"
-gain = "cal_gain"
-job_count = ["alg_jobs_iir", "alg_jobs_fft", "alg_jobs_solver"]
+gain = "gain"
+job_count = ["dk_rt_prof[1].steps", "dk_rt_prof[4].steps", "dk_rt_prof[4].steps"]
 
 [rgb]                        # SIL-28, SIL-29
 mode = "rgb_mode"
-cal = ["cal_rgb_r", "cal_rgb_g", "cal_rgb_b"]
-out = ["rgb_r", "rgb_g", "rgb_b"]
+cal = ["rgb_r", "rgb_g", "rgb_b"]
+out = ["rgb_out[0]", "rgb_out[1]", "rgb_out[2]"]
 sw_pins = ["SW1", "SW2"]
 led_pins = ["LED_R", "LED_G", "LED_B"]
 debounce_ms = 20
@@ -82,5 +89,5 @@ stall_task = "cal_stall_task"
 init_done = "init_done"
 
 [debug]                      # periscope / lldb evidence
-step_function = "control_step"
-source_break = "control.c:1"
+step_function = "AgenticMBD_step2"
+source_break = "AgenticMBD.c:1013"   # first statement of RgbControl; moves with each rebuild

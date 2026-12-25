@@ -1,6 +1,7 @@
 """Read and write A2L objects by the names in tests/data/signals.toml."""
 from __future__ import annotations
 
+import re
 import struct
 import tomllib
 from functools import cache
@@ -25,9 +26,20 @@ class Signals:
         self.be = bool(a2l.big_endian)
 
     def obj(self, name: str) -> dict:
-        if name not in self.a2l:
-            pytest.skip(f"A2L has no {name} (rename it in tests/data/signals.toml)")
-        return self.a2l.get(name)
+        """A2L object by name. `base[i]` names element i of a 1-D array object,
+        unless the A2L itself has an object spelled that way."""
+        if name in self.a2l:
+            return self.a2l.get(name)
+        m = re.fullmatch(r"(.+)\[(\d+)\]", name)
+        if m and m[1] in self.a2l:
+            o = dict(self.a2l.get(m[1]))
+            dims, i = o.get("dims") or [], int(m[2])
+            if len(dims) != 1 or i >= dims[0]:
+                pytest.fail(f"{name}: {m[1]} has dims {dims}")
+            size = o["length"] // dims[0]
+            o.update(name=name, address=o["address"] + i * size, length=size, dims=[])
+            return o
+        pytest.skip(f"A2L has no {name} (rename it in tests/data/signals.toml)")
 
     def read(self, name: str) -> float:
         o = self.obj(name)
