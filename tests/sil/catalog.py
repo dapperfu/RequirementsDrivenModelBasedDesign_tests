@@ -116,6 +116,13 @@ def sil_cases_for(uid: str, _seen: frozenset[str] = frozenset()) -> set[str]:
     cases = {c for t in req.tags for c in design_trace().get(t, ())}
     for child in req.children - _seen:
         cases |= sil_cases_for(child, _seen | {uid})
+    if not cases:
+        # derived (SSS, IRS, TP) and test-description (TD) items point at
+        # the requirements they refine or verify through Parent relations
+        for parent in req.parents - _seen:
+            if parent in reqs:
+                cases |= {c for t in reqs[parent].tags for c in design_trace().get(t, ())}
+                cases |= sil_cases_for(parent, _seen | {uid} | req.parents) if not cases else set()
     return cases
 
 
