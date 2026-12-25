@@ -27,6 +27,6 @@ requirement UID in `reqs/**/*.sdoc`, plus an evidence report.
 - [x] SIL-01..34 test modules
 - [x] Per-pin tests from pins.csv
 - [x] Requirement tests from sdoc
-- [ ] Benchmarks (max vs wall clock)
+- [x] Benchmarks (max vs wall clock)
 - [ ] Report generator (tools/report.py)
 - [ ] Makefile entry point and README
