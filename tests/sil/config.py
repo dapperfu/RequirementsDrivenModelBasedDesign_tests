@@ -83,8 +83,16 @@ class Config:
         return _env_path(
             "QEMU_SYSTEM",
             shutil.which("qemu-system-e200")
-            or "/projects/qemu/qemu-powerpc-e200-eabi/build/qemu-system-e200",
+            or "/opt/e200-toolchain/bin/qemu-system-e200",
         )
+
+    @property
+    def lldb(self) -> Path:
+        return _env_path("LLDB", "/opt/e200-toolchain/bin/powerpc-unknown-eabi-lldb")
+
+    @property
+    def nm(self) -> Path:
+        return _env_path("NM", "/opt/e200-toolchain/bin/powerpc-unknown-eabi-llvm-nm")
 
     @property
     def devkit_sil(self) -> Path:
