@@ -29,4 +29,4 @@ requirement UID in `reqs/**/*.sdoc`, plus an evidence report.
 - [x] Requirement tests from sdoc
 - [x] Benchmarks (max vs wall clock)
 - [x] Report generator (tools/report.py)
-- [ ] Makefile entry point and README
+- [x] Makefile entry point and README
