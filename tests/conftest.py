@@ -189,3 +189,24 @@ def pytest_sessionfinish(session, exitstatus):
 def pytest_addoption(parser):
     parser.addoption("--no-sil-report", action="store_true",
                      help="do not build build/report/index.html at the end")
+
+
+@pytest.fixture
+def master(machine, can_iface):
+    """One XCP master (xcp_tools) for tests that are not tool comparisons."""
+    b = xcp_backends.make("xcp_tools", xcp_backends.Target(can_iface))
+    b.connect()
+    yield b
+    b.close()
+
+
+@pytest.fixture
+def sig(a2l, master):
+    from sil.signals import Signals
+    return Signals(a2l, master)
+
+
+@pytest.fixture
+def names():
+    from sil.signals import names as _names
+    return _names()
