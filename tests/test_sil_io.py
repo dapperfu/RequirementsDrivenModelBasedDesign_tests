@@ -228,12 +228,11 @@ def test_sil13_uart(machine, sig, names, evidence, tmp_path):
     bit = 1 / 115200
     drives = []
     t = 0.0
-    for b in payload:
-        bits = [0] + [(b >> i) & 1 for i in range(8)] + [1]
-        for v in bits:
-            drives.append(f"{t:.9f}s:UART_RX={v}")
+    for byte in payload:
+        for v in [0] + [(byte >> i) & 1 for i in range(8)] + [1]:
+            drives.append((t, "UART_RX", v))
             t += bit
-    machine.ctl.run("generate", *drives, timeout=600)
+    machine.ctl.drive(drives, tail="2ms")
     cap = machine.ctl.capture(out, pins=["UART_TX"], duration="0.05s")
     assert int(sig.read(n["rx_count"])) - rx0 == len(payload)
     assert not cap.edges.get("UART_TX") or len(cap.edges["UART_TX"]) <= 1, "RX echoed on TX"
