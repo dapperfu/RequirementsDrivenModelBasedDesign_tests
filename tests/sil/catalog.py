@@ -144,11 +144,17 @@ LOOPBACKS: tuple[tuple[str, str], ...] = (
 )
 
 
+# Board parts that are not on the J headers (DEVKIT-MPC5744P netlist names).
+PARTS = {"SW1": "net:PB_SW1", "SW2": "net:PB_SW2", "LED_R": "net:LED_RED",
+         "LED_G": "net:LED_GREEN", "LED_B": "net:LED_BLUE", "POT": "net:ADC1_AN6"}
+
+
 def board_name(function: str) -> str:
-    """qemu-sil name for a logical function: its J pin (J1-05 -> J1-5),
-    else a board part (SW1, LED_R -> part:SW1)."""
+    """qemu-sil id for a logical function: pad:<pad> from pins.csv, else a
+    board part net (SW1 -> net:PB_SW1)."""
     for p in pins():
-        if p.function == function:
-            hdr, num = p.connector.split("-")
-            return f"{hdr}-{int(num)}"
-    return f"part:{function}"
+        if p.function == function and p.pad != "GND":
+            return f"pad:{p.pad}"
+    if function in PARTS:
+        return PARTS[function]
+    raise KeyError(f"{function} is neither in pins.csv nor a known board part")
