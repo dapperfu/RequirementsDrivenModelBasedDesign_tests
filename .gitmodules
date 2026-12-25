@@ -1,0 +1,4 @@
+[submodule ".rules"]
+	path = .rules
+	url = https://github.com/dapperfu/agentic-rules.git
+	branch = vibe-matlab
