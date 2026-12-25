@@ -99,6 +99,7 @@ class PyxcpBackend(Backend):
         self.m = Master("can", config=app)
         self.m.__enter__()  # opens the CAN transport
         res = self.m.connect()
+        self.m.getCommModeInfo()  # push() needs the block-mode limits
         return {"max_cto": res.maxCto, "max_dto": res.maxDto,
                 "protocol": res.protocolLayerVersion, "transport": res.transportLayerVersion}
 
