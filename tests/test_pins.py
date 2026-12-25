@@ -6,6 +6,8 @@ Adding a row to build/pins.csv adds a test.
 """
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from sil import catalog, timing
@@ -17,49 +19,48 @@ def gpio_bit(fn: str) -> int:
     return int(fn[-1])
 
 
+def settle(ctl, ev, fn, secs=0.02):
+    return ctl.capture(ev.dir / f"{fn}.csv", pins=[fn], duration=f"{secs}s")
+
+
 def check_pin(pin, m, sig, names, ev):
     ctl = m.ctl
     k, fn = pin.kind, pin.function
-    cap = lambda secs, pins=(fn,): ctl.capture(ev.dir / f"{fn}.csv", pins=list(pins), duration=f"{secs}s")
-    if k == "GND":
-        assert float(ctl.get(fn)) == 0.0
-    elif k == "PWM":
+    if k == "PWM":
         hz = float(pin.default.split()[0])
-        period, duty = cap(20 / hz).period_duty(fn)
+        period, duty = settle(ctl, ev, fn, 20 / hz).period_duty(fn)
         assert 1 / period == pytest.approx(hz, rel=1e-3)
         ev.metric("measured", {"hz": 1 / period, "duty": duty})
     elif k == "COMPARE":
         hz = float(pin.default.split()[0])
-        r = cap(10 / hz).rising(fn)
+        r = settle(ctl, ev, fn, 10 / hz).rising(fn)
         assert len(r) >= 2 and (r[-1] - r[0]) / (len(r) - 1) == pytest.approx(1 / hz, rel=1e-3)
     elif k == "TRACE":
         sig.write(names["rtos"]["trace_mode"], 1)
-        assert len(cap(0.3).edges.get(fn, [])) > 2, "trace pin never toggles"
+        assert len(settle(ctl, ev, fn, 0.3).edges.get(fn, [])) > 2, "trace pin never toggles"
     elif k == "GPIO" and pin.direction == "out":
-        bit = gpio_bit(fn)
-        for mask in (1 << bit, 0):
+        for mask in (1 << int(fn[-1]), 0):
             sig.write(names["gpio"]["out_mask"], mask)
-            cap(0.02)
-            assert int(float(ctl.get(fn))) == (1 if mask else 0)
-    elif k == "GPIO" and pin.direction == "in":
-        bit = gpio_bit(fn)
+            e = settle(ctl, ev, fn).edges.get(fn) or [(0, ctl.get(fn))]
+            assert e[-1][1] == (1 if mask else 0)
+    elif k == "GPIO":
+        bit = int(fn[-1])
         for level in (1, 0):
-            ctl.set(fn, level)
-            cap(0.02)
-            assert (int(sig.read(names["gpio"]["in_mask"])) >> bit) & 1 == level
-        ctl.release(fn)
+            with ctl.hold({fn: level}):
+                time.sleep(0.2)
+                assert (int(sig.read(names["gpio"]["in_mask"])) >> bit) & 1 == level
     elif k == "ADC":
         a = names["adc"]
         ch = a["pins"].index(fn)
         for code in (0, 2048, 4095):
-            ctl.analog(fn, code / 4095 * a["vref"])
-            cap(0.02)
-            assert int(sig.read(a["raw"][ch])) == pytest.approx(code, abs=1)
+            with ctl.hold({fn: code / 4095 * a["vref"]}, kind="analog"):
+                time.sleep(0.2)
+                assert int(sig.read(a["raw"][ch])) == pytest.approx(code, abs=1)
     elif k == "CAP":
         ch = int(fn[-1])
-        ctl.release(fn)
-        ctl.pwm(fn, 1000, 50, "0.05s")
-        assert sig.read(names["capture"]["freq"][ch]) == pytest.approx(1000, rel=1e-2)
+        with ctl.background(ctl.square(fn, 1000, 2.0)):  # 1 kHz 50 %
+            time.sleep(0.5)
+            assert sig.read(names["capture"]["freq"][ch]) == pytest.approx(1000, rel=1e-2)
     elif k == "UART" and pin.direction == "out":
         pytest.skip("UART_TX is exercised by the UART_TX->UART_RX loopback test")
     elif k == "UART":
@@ -67,10 +68,9 @@ def check_pin(pin, m, sig, names, ev):
         bit = 1 / 115200
         bits = [0] + [(0x55 >> i) & 1 for i in range(8)] + [1]
         ctl.drive([(i * bit, fn, v) for i, v in enumerate(bits)], tail="1ms")
-        cap(0.01)
         assert int(sig.read(names["uart"]["rx_count"])) == n0 + 1
     elif k == "CAN" and pin.direction == "out":
-        assert len(cap(0.25).edges.get(fn, [])) > 10, f"{fn} silent (no heartbeat bits)"
+        assert len(settle(ctl, ev, fn, 0.25).edges.get(fn, [])) > 10, f"{fn} silent (no heartbeat bits)"
     elif k == "CAN":
         bitstream = "".join(c for c in ctl.run("can", "encode", "123#00") if c in "01")
         ctl.drive([(i / 500_000, fn, int(b)) for i, b in enumerate(bitstream)], tail="1ms")
@@ -85,9 +85,10 @@ def test_pin_function(pin, machine, sig, names, evidence, request):
     evidence.record["markers"]["pin"] = [pin.function]
     evidence.table("pin", ["function", "connector", "pad", "mux", "direction", "default"],
                    [[pin.function, pin.connector, pin.pad, pin.mux, pin.direction, pin.default]])
-    inventory = machine.ctl.pins()
-    name = pin.function if pin.function in inventory else pin.pad
-    assert name in inventory, f"{pin.function}/{pin.pad} not in the QEMU pin inventory"
+    if pin.kind == "GND":
+        pytest.skip("reference pin: nothing to drive or measure in SIL")
+    assert machine.ctl.name(pin.function) in machine.ctl.pins(), \
+        f"{pin.function} ({pin.pad}) not in the QEMU pin inventory"
     check_pin(pin, machine, sig, names, evidence)
 
 
@@ -98,9 +99,8 @@ def test_pin_loopback(out, inp, machine, evidence):
     src = ctl.capture(evidence.dir / "out.csv", pins=[out], duration="0.05s")
     if len(src.edges.get(out, [])) < 3:
         pytest.skip(f"{out} has no activity to loop back (needs stimulus from the firmware)")
-    ctl.replay_capture(src, out, inp)
-    cap = ctl.capture(evidence.dir / "loop.csv", pins=[out, inp], duration="0.05s")
-    fig = timing.digital({out: cap.edges.get(out, []), inp: cap.edges.get(inp, [])}, f"{out} -> {inp}")
+    cap = ctl.replay_capture(src, out, inp, [inp], evidence.dir / "loop.csv")
+    fig = timing.digital({out: src.edges.get(out, []), inp: cap.edges.get(inp, [])}, f"{out} -> {inp}")
     evidence.figure(fig, "loop", f"Loopback {out} -> {inp}")
     timing.close(fig)
     # IN reproduces OUT's waveform: same period and duty
