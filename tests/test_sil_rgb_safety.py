@@ -58,18 +58,11 @@ def test_sil29_debounce_and_arbitration(machine, sig, names, evidence):
     sw1, sw2 = r["sw_pins"]
     sig.write(r["mode"], 0)
     # 5 bounces of 2 ms, then held 50 ms: exactly one press
-    drives = []
-    t = 0.0
-    for i in range(10):
-        drives.append(f"{t:.4f}s:{sw1}={i % 2}")
-        t += 0.002
-    drives += [f"{t:.4f}s:{sw1}=1", f"{t + 0.05:.4f}s:{sw1}=0"]
-    machine.ctl.run("generate", *drives)
-    run(machine, evidence, "bounce", 0.1, [sw1])
+    bounce = [(i * 0.002, sw1, i % 2) for i in range(10)]
+    machine.ctl.drive(bounce + [(0.02, sw1, 1), (0.07, sw1, 0)], tail="30ms")
     assert int(sig.read(r["mode"])) == 1, "bouncing press not counted once"
     # simultaneous SW1+SW2: SW2 wins -> mode 0
-    machine.ctl.run("generate", f"0s:{sw1}=1", f"0s:{sw2}=1", f"0.05s:{sw1}=0", f"0.05s:{sw2}=0")
-    run(machine, evidence, "both", 0.1, [sw1, sw2])
+    machine.ctl.drive([(0, sw1, 1), (0, sw2, 1), (0.05, sw1, 0), (0.05, sw2, 0)], tail="30ms")
     assert int(sig.read(r["mode"])) == 0, "SW2 did not take precedence"
 
 
