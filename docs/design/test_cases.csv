@@ -1,0 +1,35 @@
+ID,Requirements,Title,Procedure,Acceptance
+SIL-01,SRS002,TLC backend provenance,Inspect generated sources under build/,No System Object backend; at most one main; generated code calls the HAL
+SIL-02,SRS003,Reproducible build,Rebuild the ELF twice with SIL_BUILD_CMD,Both ELF hashes match
+SIL-03,SRS001,FreeRTOS release counts,Run 10 s virtual time and read dk_rt_prof steps,Each rate releases the expected count
+SIL-04,IRS001 SRS005,Pin allocation,Read pins.csv,Unique pads and J connectors; mux and direction match the function
+SIL-05,SRS006,PWM defaults and independence,Probe four FlexPWM outputs and sweep frequency and duty,Measured PWM matches calibration within timer tolerance
+SIL-06,IRS012 SRS010,PWM invalid calibration,Write out-of-range and partial PWM calibrations,Invalid writes are rejected and PWM is unchanged
+SIL-07,SRS007,GPIO loopback,Drive all 16 GPIO output masks onto inputs,gpio_in matches the output mask
+SIL-08,SRS007,External ADC,Apply known codes to ADC_EXT0 and ADC_EXT1,adc_ext matches the applied code
+SIL-09,SRS007,Capture loopback,Replay PWM0/PWM1 onto CAP0/CAP1,capture_hz and capture_permille match the PWM
+SIL-10,SRS007,Capture missing edges,Hold CAP0 constant,Stale capture is reported invalid
+SIL-11,SRS007,Compare outputs,Probe COMPARE0/COMPARE1 and write compare_hz,Default 100/200 Hz; runtime retune; invalid frequency rejected
+SIL-12,SRS008,FlexCAN1 TX/RX,Send CAN1 frames and request TX,RX count; TX count; overflow reported
+SIL-13,SRS008 IRS006,UART loopback,Bit-bang UART_RX and capture UART_TX,Known pattern received once with echo disabled
+SIL-14,IRS003 SRS009,XCP connect status disconnect,CONNECT; GET_STATUS; DISCONNECT on CRO 0x555,Session works; responses on 0x556 DLC 8
+SIL-15,IRS004 SRS010,Heartbeat rollover,Capture CAN 0x100 for 26 s,DLC 1; increment every 100 ms; FF to 00; XCP snapshot matches
+SIL-16,IRS011 SRS011,Read every measurement,Upload every A2L measurement,Reads succeed; measurements reject writes; A2L is big-endian
+SIL-17,IRS012 SRS010,Calibration boundaries,Write min mid max and nonfinite values,In-range writes stick; invalid writes rejected
+SIL-18,IRS008 SRS012,DAQ events,DAQ heartbeat on 1/10/100/1000 ms events,Sample counts match the event period
+SIL-19,IRS008 SRS012,Bandwidth budget,DAQ many measurements for 3 s,Bus load at most 70 percent; heartbeat not starved
+SIL-20,SRS013,Absolute releases and jitter,Capture TRACE pins for 10 s,Release jitter and drift stay within the period budget
+SIL-21,SRS014,Preemption,Scheduler trace with slow workload,ADC preempts the slow task
+SIL-22,SSS013,Trace modes,Set disabled application and scheduler trace,Disabled pins stay quiet; enabled modes toggle
+SIL-23,SRS013,Overload,Set slow workload above 100 ms,Deadline misses counted; control rate keeps releases
+SIL-24,SSS007,IIR and PID,Drive POT sequences through the fast model,IIR matches the reference; PID is reproducible after reset
+SIL-25,SSS007,FFT,Drive DC impulse and sine POT buffers,FFT magnitude matches numpy
+SIL-26,SSS007,Matrix and solver,Sweep POT and workload,Solver output finite; iterations bounded by workload
+SIL-27,SSS007,Cross-rate integration,Change gain and workload,Algorithm tasks run; algorithm_out stays finite
+SIL-28,SSS009 SRS016,RGB modes,Exercise calibrated POT and heartbeat RGB modes,Mode outputs match SRS016
+SIL-29,SSS009,Switch debounce and arbitration,Bounce SW1 then press SW1 and SW2 together,One press counted; SW2 wins
+SIL-30,SSS012,Startup and reset,Capture outputs from reset and restore defaults,No runt pulses; calibrations restore defaults
+SIL-31,SRS017,Watchdog stall,Stall a supervised task,Watchdog reset recorded
+SIL-32,IRS010,STM via debugger,Sample STM at the control step with lldb,Control interval is constant; PIT count does not go backwards
+SIL-33,IRS010 SRS004,A2L matches ELF,Compare A2L addresses with llvm-nm,Every A2L object matches the ELF; required symbols exported
+SIL-34,SSS012,Endurance,Run 60 s with mixed stimulus,Machine stays up; heartbeat sequence intact; no unexpected reset
