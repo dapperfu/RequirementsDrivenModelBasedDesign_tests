@@ -222,12 +222,16 @@ def test_sil12_can1_tx_rx(machine, sig, names, can_iface, can_rec, evidence):
             time.sleep(0.1)
         time.sleep(0.2)
         assert int(sig.read(n["rx_count"])) - rx0 == len(frames)
-        tx0 = int(sig.read(n["tx_count"]))
-        sig.write(n["tx_request"], 1)
+        # Purpose: Check that one XCP request sends exactly one CAN1 frame.
+        # Rationale: The periodic 0x300 count rises every 20 ms; the one-shot 0x302 has its own counter.
+        # Assumptions: A frame is sent on each change of tx_request to a nonzero value.
+        # Reference: Req: IRS005
+        tx0 = int(sig.read(n["tx_oneshot_count"]))
+        sig.write(n["tx_request"], (int(sig.read(n["tx_request"])) % 255) + 1)
         time.sleep(0.2)
-        assert int(sig.read(n["tx_count"])) == tx0 + 1
+        assert int(sig.read(n["tx_oneshot_count"])) == tx0 + 1
         for i in range(512):  # saturate the RX queue
-            bus.send(can.Message(arbitration_id=0x300, data=i.to_bytes(2, "big"), is_extended_id=False))
+            bus.send(can.Message(arbitration_id=0x301, data=i.to_bytes(2, "big"), is_extended_id=False))
         time.sleep(0.5)
     assert int(sig.read(n["overflow"])) > 0, "overflow not reported"
     assert machine.proc.poll() is None

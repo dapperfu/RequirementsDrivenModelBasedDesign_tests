@@ -7,7 +7,7 @@
 # 100 and 1000 ms tasks; heartbeat and slow share the 100 ms task. Names still in design
 # spelling below have no source in the model and skip: cal_trace_mode (SSS013 keeps the trace
 # mode a build constant), rt_pit_count (the PIT block gives elapsed ticks, not events), the
-# overflow counters, cal_can1_tx_request (CAN1 transmits periodically), alg_fft_mag and
+# UART overflow counter, alg_fft_mag and
 # alg_solver_iter/status (the slow model exposes only the peak bin and the root).
 
 [rtos]                       # SIL-03, SIL-20..23
@@ -51,7 +51,8 @@ default_hz = [100, 200]
 
 [can1]                       # SIL-12
 rx_count = "can1_rx_count"
-tx_count = "can1_tx_count"
+tx_count = "can1_tx_count"            # periodic 0x300, every 20 ms
+tx_oneshot_count = "can1_tx_oneshot_count"  # 0x302, one per change of tx_request
 overflow = "can1_rx_overflow"
 tx_request = "cal_can1_tx_request"
 
