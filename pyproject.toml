@@ -1,0 +1,41 @@
+[project]
+name = "RequirementsDrivenModelBasedDesign_tests"
+version = "0.1.0"
+description = "SIL verification suite for DEVKIT-MPC5744P (docs/design, reqs/)"
+requires-python = ">=3.11"
+dependencies = [
+  "pytest>=8",
+  "pytest-html>=4",
+  "pytest-xdist>=3",
+  "pytest-timeout>=2",
+  "python-can>=4.4",
+  "cantools>=39",
+  "pyxcp>=0.21",
+  "matplotlib>=3.8",
+  "numpy>=1.26",
+  "h5py>=3.10",
+  "jinja2>=3.1",
+  "pillow>=10",
+  # pyo3 binding of xcp-tools; built from the local source tree
+  "xcp-tools",
+]
+
+[tool.uv.sources]
+xcp-tools = { path = "/projects/xcp-tools-rs/xcp-tools-pyo3" }
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+timeout = 600
+markers = [
+  "sil(case): SIL case ID from docs/design/test_cases.csv",
+  "req(uid): requirement UID from reqs/**/*.sdoc",
+  "pin(name): pin function from build/pins.csv",
+  "xcp_backend: test is parametrized over XCP bindings",
+  "benchmark: algorithm benchmark, all out vs wall clock",
+  "gui: needs Xvfb and a GUI tool",
+  "slow: runs more than 30 s of virtual time",
+]

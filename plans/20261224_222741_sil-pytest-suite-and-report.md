@@ -20,7 +20,7 @@ requirement UID in `reqs/**/*.sdoc`, plus an evidence report.
 ## TODO
 
 - [x] Save this plan to `plans/`
-- [ ] pyproject.toml (uv) with dependencies
+- [x] pyproject.toml (uv) with dependencies
 - [ ] tests/sil/config.py: central paths, environment overrides
 - [ ] tests/sil helpers: harness, can, xcp backends, capture, evidence
 - [ ] tests/conftest.py fixtures
