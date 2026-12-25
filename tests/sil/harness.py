@@ -70,9 +70,12 @@ class Machine:
                 "-qmp", f"unix:{self.qmp_sock},server=on,wait=off",
                 "-kernel", str(self.elf)]
         if self.can_iface:
-            machine += ",canbus0=canbus0"
-            argv += ["-object", "can-bus,id=canbus0",
-                     "-object", f"can-host-socketcan,id=canhost0,if={self.can_iface},canbus=canbus0"]
+            # FlexCAN_0 and FlexCAN_1 share the one vcanN: CAN1 (IRS005, SIL-12) is only
+            # reachable when canbus1 is bridged too.
+            machine += ",canbus0=canbus0,canbus1=canbus1"
+            for k in (0, 1):
+                argv += ["-object", f"can-bus,id=canbus{k}",
+                         "-object", f"can-host-socketcan,id=canhost{k},if={self.can_iface},canbus=canbus{k}"]
         argv[argv.index("-icount"):argv.index("-icount")] = ["-M", machine]
         if self.gdb_port:
             argv += ["-gdb", f"tcp::{self.gdb_port}"]
