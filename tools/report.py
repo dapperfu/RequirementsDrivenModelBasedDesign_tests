@@ -114,7 +114,7 @@ def matrices(recs) -> str:
             cells = [c for (chk, t), cs in g["cells"].items() if t == tool for c in cs]
             ok = sum(c["outcome"] == "passed" for c in cells)
             score.append(f"{ok}/{len(cells)}")
-        rows.append(["<b>passed</b>"] + score)
+        rows.append(["passed (total)"] + score)
         title = {"test_sil_xcp": "XCP checks × binding", "test_benchmark": "Benchmark: all out vs wall clock"}.get(name, name)
         out.append(f"<h3>{e(title)}</h3>" + table(["check"] + g["tools"], rows, "matrix"))
     return "".join(out) or "<p>No tool comparison results yet.</p>"
@@ -165,7 +165,11 @@ def build(evidence: Path, out: Path) -> Path:
             by_case[c].append(r.get("outcome", "?"))
         for u in r.get("markers", {}).get("req", []):
             by_req[u] = r.get("outcome", "?")
-        for p in r.get("markers", {}).get("pin", []):
+        pins_here = set(r.get("markers", {}).get("pin", []))
+        m = re.search(r"test_pin_function\[([^\]]+)\]", r["nodeid"])
+        if m:  # a pin test that skipped in setup has no pin marker yet
+            pins_here.add(m.group(1))
+        for p in pins_here:
             by_pin[p].append(r)
     counts = collections.Counter(r.get("outcome", "?") for r in recs)
     kpis = "".join(f'<div class="kpi" style="color:{COLOR.get(k, "#000")}">{v}<small>{k}</small></div>'
