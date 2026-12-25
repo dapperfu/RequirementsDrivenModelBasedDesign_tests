@@ -24,7 +24,7 @@ requirement UID in `reqs/**/*.sdoc`, plus an evidence report.
 - [x] tests/sil/config.py: central paths, environment overrides
 - [x] tests/sil helpers: harness, can, xcp backends, capture, evidence
 - [x] tests/conftest.py fixtures
-- [ ] SIL-01..34 test modules
+- [x] SIL-01..34 test modules
 - [ ] Per-pin tests from pins.csv
 - [ ] Requirement tests from sdoc
 - [ ] Benchmarks (max vs wall clock)
