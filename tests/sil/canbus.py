@@ -1,14 +1,15 @@
 """vcanN allocation and CAN recording for test evidence.
 
-Each pytest-xdist worker (or each test, when serial) takes its own vcanN so
-runs do not see each other's traffic. A Recorder logs every frame on that
+Each test leases its own vcanN from a file-locked pool so runs do not see
+each other's traffic. A Recorder logs every frame on that
 interface to a candump-style .log and keeps the first/last frames as the
 "before" and "after" snippets for the report.
 """
 from __future__ import annotations
 
-import itertools
+import fcntl
 import os
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -18,13 +19,39 @@ import can
 
 from .config import CFG
 
-_counter = itertools.count()
+LOCK_DIR = Path(os.environ.get("SIL_LOCK_DIR", Path(tempfile.gettempdir()) / "sil-vcan-locks"))
 
 
-def allocate_iface() -> str:
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "")
-    idx = int(worker[2:]) if worker.startswith("gw") else next(_counter)
-    return CFG.can_interfaces[idx % len(CFG.can_interfaces)]
+class Lease:
+    """Exclusive use of one vcanN, held by an flock until release().
+
+    The vcan pool is the only shared resource: any number of tests (and
+    xdist workers) run at once, and a test waits only while every
+    interface is taken.
+    """
+
+    def __init__(self, timeout: float = 3600.0) -> None:
+        LOCK_DIR.mkdir(parents=True, exist_ok=True)
+        deadline = time.monotonic() + timeout
+        while True:
+            for idx, iface in enumerate(CFG.can_interfaces):
+                fd = os.open(LOCK_DIR / f"{iface}.lock", os.O_CREAT | os.O_RDWR, 0o644)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    os.close(fd)
+                    continue
+                self.iface, self.index, self._fd = iface, idx, fd
+                return
+            if time.monotonic() > deadline:
+                raise TimeoutError("no free vcan interface")
+            time.sleep(0.2)
+
+    def release(self) -> None:
+        if self._fd is not None:
+            fcntl.flock(self._fd, fcntl.LOCK_UN)
+            os.close(self._fd)
+            self._fd = None
 
 
 def candump(msg: can.Message, t0: float, iface: str) -> str:

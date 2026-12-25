@@ -92,8 +92,15 @@ def pytest_runtest_makereport(item, call):
 
 # ------------------------------------------------------------------ CAN ---
 @pytest.fixture
-def can_iface() -> str:
-    return canbus.allocate_iface()
+def can_lease():
+    lease = canbus.Lease()
+    yield lease
+    lease.release()
+
+
+@pytest.fixture
+def can_iface(can_lease) -> str:
+    return can_lease.iface
 
 
 @pytest.fixture
@@ -107,14 +114,20 @@ def can_rec(can_iface, evidence):
 
 # -------------------------------------------------------------- machine ---
 @pytest.fixture
-def sil_machine(elf, can_iface, can_rec, evidence):
-    """Factory: sil_machine(speed="max"|"wall", gdb=False, hold=False)."""
+def sil_machine(elf, can_lease, can_rec, evidence):
+    """Factory: sil_machine(speed="max"|"wall", gdb=False, hold=False).
+
+    Function scoped: every QEMU it starts is torn down with the test, so
+    the only thing tests ever wait on is a free vcan interface.
+    """
+    can_iface = can_lease.iface
     need_tool(CFG.qemu_system, "qemu-system-e200")
     need_tool(CFG.qemu_sil, "qemu-eabivle-sil")
     started: list[Machine] = []
 
     def start(speed: str = "max", gdb: bool = False, hold: bool = False) -> Machine:
-        port = CFG.gdb_base_port + len(started) + 10 * (hash(can_iface) % 50) if gdb else None
+        # the vcan lease is exclusive, so its index makes the gdb port unique
+        port = CFG.gdb_base_port + 10 * can_lease.index + len(started) if gdb else None
         m = Machine(elf, can_iface=can_iface, speed=speed, gdb_port=port, hold=hold).start()
         started.append(m)
         can_rec.mark("machine started")
