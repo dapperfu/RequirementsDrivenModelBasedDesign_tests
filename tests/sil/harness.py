@@ -226,7 +226,10 @@ class SilCtl:
         self.run(*self._replay_args(events, kind, tail, [], None), timeout=900)
 
     def capture(self, out: Path, pins: list[str] | None = None, duration: str = "1s",
-                lockstep: bool = True) -> "Capture":
+                lockstep: bool = False) -> "Capture":
+        # Not lockstep by default: after a --lockstep session ends, qemu-system-e200 stays
+        # paused (QMP query-status "paused", `cont` does not resume), so the firmware stops
+        # answering XCP and sending heartbeats for the rest of the test.
         args = ["capture", "--output", str(out), "--duration", duration]
         args += ["--pins", ",".join(map(self.name, pins))] if pins else ["--all-pins"]
         if lockstep:
