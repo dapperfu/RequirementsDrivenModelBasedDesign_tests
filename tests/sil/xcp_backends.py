@@ -48,7 +48,7 @@ class Backend:
 
     def daq(self, signals: list[tuple[int, int, int]], seconds: float) -> list[tuple[int, float | None, bytes]]:
         """signals: (address, size, event channel). Returns (index, ts, raw)."""
-        raise Unsupported
+        raise Unsupported(f"{self.name}: DAQ by address is not wired in tests/sil/xcp_backends.py")
 
     def close(self) -> None:
         try:
