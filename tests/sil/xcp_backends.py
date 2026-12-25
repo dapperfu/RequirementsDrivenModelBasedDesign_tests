@@ -26,6 +26,29 @@ class Unsupported(Exception):
     pass
 
 
+BOOT_S = 3.0  # how long a freshly started target may take to answer CONNECT
+
+
+def boot_retry(connect):
+    """Repeat CONNECT until the slave answers or BOOT_S passes.
+
+    The machine fixtures connect within ~50 ms of QEMU start; the firmware's
+    XCP server comes up later. ASAM XCP leaves CONNECT repetition to the
+    master, and none of the three masters repeats it on its own.
+    """
+    def wrapper(self) -> dict:
+        end = time.monotonic() + BOOT_S
+        while True:
+            try:
+                return connect(self)
+            except Exception:
+                if time.monotonic() >= end:
+                    raise
+                self.close()
+                time.sleep(0.1)
+    return wrapper
+
+
 @dataclass
 class Target:
     iface: str
@@ -60,6 +83,7 @@ class Backend:
 class XcpToolsBackend(Backend):
     name = "xcp_tools"
 
+    @boot_retry
     def connect(self) -> dict:
         import xcp_tools
         self.c = xcp_tools.Client.socketcan(self.t.iface, tx_id=self.t.cmd_id, rx_id=self.t.res_id)
@@ -89,6 +113,7 @@ class XcpToolsBackend(Backend):
 class PyxcpBackend(Backend):
     name = "pyxcp"
 
+    @boot_retry
     def connect(self) -> dict:
         from pyxcp.config import create_application_from_config
         from pyxcp.master import Master
@@ -135,6 +160,7 @@ class XcpClientBackend(Backend):
         self._dir = d
         return subprocess.run(argv, capture_output=True, text=True, timeout=seconds + 30)
 
+    @boot_retry
     def connect(self) -> dict:
         res = self._run("", 0.5)
         if res.returncode == 1:
