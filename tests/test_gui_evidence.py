@@ -20,7 +20,7 @@ from sil.signals import names as signal_names
 
 pytestmark = pytest.mark.gui
 
-TITLES = {"devkit": "(?i)devkit", "xcp": "(?i)xcp", "periscope": "Periscope"}
+TITLES = {"devkit": "^DEVKIT-MPC5744P", "xcp": "^xcp-client", "periscope": "^Periscope"}
 
 
 @pytest.fixture
