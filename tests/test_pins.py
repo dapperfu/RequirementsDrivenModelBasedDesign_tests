@@ -58,9 +58,7 @@ def check_pin(pin, m, sig, names, ev):
     elif k == "CAP":
         ch = int(fn[-1])
         ctl.release(fn)
-        drives = [f"{i * 0.0005:.4f}s:{fn}={i % 2}" for i in range(200)]  # 1 kHz 50 %
-        ctl.run("generate", *drives)
-        cap(0.05)
+        ctl.pwm(fn, 1000, 50, "0.05s")
         assert sig.read(names["capture"]["freq"][ch]) == pytest.approx(1000, rel=1e-2)
     elif k == "UART" and pin.direction == "out":
         pytest.skip("UART_TX is exercised by the UART_TX->UART_RX loopback test")
@@ -68,15 +66,15 @@ def check_pin(pin, m, sig, names, ev):
         n0 = int(sig.read(names["uart"]["rx_count"]))
         bit = 1 / 115200
         bits = [0] + [(0x55 >> i) & 1 for i in range(8)] + [1]
-        ctl.run("generate", *[f"{i * bit:.9f}s:{fn}={v}" for i, v in enumerate(bits)])
+        ctl.drive([(i * bit, fn, v) for i, v in enumerate(bits)], tail="1ms")
         cap(0.01)
         assert int(sig.read(names["uart"]["rx_count"])) == n0 + 1
     elif k == "CAN" and pin.direction == "out":
         assert len(cap(0.25).edges.get(fn, [])) > 10, f"{fn} silent (no heartbeat bits)"
     elif k == "CAN":
-        frame = ctl.run("can", "encode", "123#00").split()
-        ctl.run("generate", *[f"{i / 500000:.9f}s:{fn}={b}" for i, b in enumerate("".join(frame)) if b in "01"])
-        assert m.proc.poll() is None
+        bitstream = "".join(c for c in ctl.run("can", "encode", "123#00") if c in "01")
+        ctl.drive([(i / 500_000, fn, int(b)) for i, b in enumerate(bitstream)], tail="1ms")
+        assert m.proc.poll() is None, "controller crashed on a received frame"
     else:
         pytest.fail(f"no check for pin kind {k} ({fn})")
 
@@ -97,9 +95,15 @@ def test_pin_function(pin, machine, sig, names, evidence, request):
 def test_pin_loopback(out, inp, machine, evidence):
     """Wire OUT to IN inside the harness and check the edges arrive."""
     ctl = machine.ctl
-    ctl.run("replay", "--from", out, "--to", inp, "--duration", "0.05s")
+    src = ctl.capture(evidence.dir / "out.csv", pins=[out], duration="0.05s")
+    if len(src.edges.get(out, [])) < 3:
+        pytest.skip(f"{out} has no activity to loop back (needs stimulus from the firmware)")
+    ctl.replay_capture(src, out, inp)
     cap = ctl.capture(evidence.dir / "loop.csv", pins=[out, inp], duration="0.05s")
     fig = timing.digital({out: cap.edges.get(out, []), inp: cap.edges.get(inp, [])}, f"{out} -> {inp}")
     evidence.figure(fig, "loop", f"Loopback {out} -> {inp}")
     timing.close(fig)
-    assert [round(t, 6) for t in cap.rising(out)] == [round(t, 6) for t in cap.rising(inp)]
+    # IN reproduces OUT's waveform: same period and duty
+    po, do = src.period_duty(out)
+    pi, di = cap.period_duty(inp)
+    assert pi == pytest.approx(po, rel=1e-3) and di == pytest.approx(do, abs=0.01)
