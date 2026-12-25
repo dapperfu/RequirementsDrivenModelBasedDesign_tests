@@ -97,6 +97,7 @@ class PyxcpBackend(Backend):
             "can_id_master": self.t.cmd_id, "can_id_slave": self.t.res_id,
             "max_dlc_required": True, "fd": False}}})
         self.m = Master("can", config=app)
+        self.m.__enter__()  # opens the CAN transport
         res = self.m.connect()
         return {"max_cto": res.maxCto, "max_dto": res.maxDto,
                 "protocol": res.protocolLayerVersion, "transport": res.transportLayerVersion}
@@ -107,15 +108,14 @@ class PyxcpBackend(Backend):
 
     def read(self, addr: int, length: int) -> bytes:
         self.m.setMta(addr)
-        return bytes(self.m.pull(length))
+        return bytes(self.m.upload(length))
 
     def write(self, addr: int, data: bytes) -> None:
-        self.m.setMta(addr)
-        self.m.push(data)
+        self.m.push(addr, 0, data)
 
     def disconnect(self) -> None:
         self.m.disconnect()
-        self.m.close()
+        self.m.__exit__(None, None, None)
 
 
 class XcpClientBackend(Backend):
