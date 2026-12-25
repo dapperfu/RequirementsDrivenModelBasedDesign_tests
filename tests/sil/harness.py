@@ -125,6 +125,12 @@ class SilCtl:
     sock: Path
     qmp_sock: Path | None = None
 
+    @staticmethod
+    def name(pin: str) -> str:
+        """Function name (PWM0) -> bridge name (J1-5); bridge names pass through."""
+        from .catalog import board_name
+        return pin if pin[:1] == "J" and "-" in pin or ":" in pin else board_name(pin)
+
     def run(self, *args: str, timeout: float = 120.0) -> str:
         argv = [str(CFG.qemu_sil), "--socket", str(self.sock)]
         if self.qmp_sock:
@@ -142,31 +148,66 @@ class SilCtl:
         return [ln.split()[0] for ln in self.run("pin", "list").splitlines() if ln.strip()]
 
     def get(self, pin: str) -> str:
-        return self.run("pin", "get", pin).strip().split()[-1]
+        return self.run("pin", "get", self.name(pin)).strip().split()[-1]
 
     def set(self, pin: str, state: str | int) -> None:
-        self.run("pin", "set", pin, str(state))
+        self.run("pin", "set", self.name(pin), str(state))
 
     def release(self, pin: str) -> None:
-        self.run("pin", "release", pin)
+        self.run("pin", "release", self.name(pin))
 
     def analog(self, pin: str, volts: float) -> None:
-        self.run("analog", "set", pin, f"{volts:.6f}")
+        self.run("analog", "set", self.name(pin), f"{volts:.6f}")
 
     def fault(self, pin: str, kind: str, at: str = "0s", duration: str = "10ms") -> None:
-        self.run("fault", "inject", "--type", kind, "--at", at, "--duration", duration, pin)
+        self.run("fault", "inject", "--type", kind, "--at", at, "--duration", duration, self.name(pin))
+
+    def pwm(self, pin: str, hz: float, duty_pct: float = 50, duration: str = "1s") -> None:
+        self.run("generate", "pwm", "--frequency", f"{hz}Hz", "--duty", f"{duty_pct}%",
+                 "--duration", duration, self.name(pin), timeout=600)
+
+    def drive(self, events: list[tuple[float, str, float]], kind: str = "digital",
+              tail: str = "0ms") -> None:
+        """Play (time s, pin, value) events in virtual time through `replay`.
+
+        A CSV trace and its channel map are generated: one column per pin.
+        """
+        pins = sorted({p for _, p, _ in events})
+        d = Path(tempfile.mkdtemp(prefix="drive-"))
+        rows: dict[float, dict[str, float]] = {}
+        for t, p, v in sorted(events):
+            rows.setdefault(t, {})[p] = v
+        with open(d / "trace.csv", "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["time_s"] + pins)
+            for t, vals in rows.items():
+                w.writerow([f"{t:.9f}"] + [vals.get(p, "") for p in pins])
+        chans = "".join(f"  - source: {p}\n    pin: {self.name(p)}\n    kind: {kind}\n    missing: hold\n"
+                        for p in pins)
+        (d / "map.yaml").write_text(
+            f"time_column: time_s\ntime_unit: s\ninterpolation: zoh\nrelease_at_end: false\nchannels:\n{chans}")
+        self.run("replay", "--map", str(d / "map.yaml"), "--tail", tail, str(d / "trace.csv"), timeout=900)
+
+    def replay_capture(self, capture: "Capture", src: str, dst: str) -> None:
+        """Harness loopback: play the edges recorded on src onto dst."""
+        t0 = capture.edges[src][0][0] if capture.edges.get(src) else 0.0
+        self.drive([(t - t0, dst, v) for t, v in capture.edges.get(src, [])])
 
     def capture(self, out: Path, pins: list[str] | None = None, duration: str = "1s",
                 lockstep: bool = True) -> "Capture":
         args = ["capture", "--output", str(out), "--duration", duration]
-        args += ["--pins", ",".join(pins)] if pins else ["--all-pins"]
+        args += ["--pins", ",".join(map(self.name, pins))] if pins else ["--all-pins"]
         if lockstep:
             args.append("--lockstep")
         self.run(*args, timeout=600)
-        return Capture.load(out)
+        cap = Capture.load(out)
+        for fn in pins or []:  # look up by the names the test asked for
+            if fn not in cap.edges and self.name(fn) in cap.edges:
+                cap.edges[fn] = cap.edges[self.name(fn)]
+        return cap
 
     def measure(self, capture: Path, pin: str) -> str:
-        return self.run("measure", "pin", "--pin", pin, str(capture))
+        return self.run("measure", "pin", "--pin", self.name(pin), str(capture))
 
 
 @dataclass
