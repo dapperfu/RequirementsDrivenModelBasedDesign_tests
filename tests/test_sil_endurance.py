@@ -26,8 +26,8 @@ def test_sil34_endurance(machine, sig, names, can_iface, can_rec, evidence):
 
     thr = threading.Thread(target=traffic, daemon=True)
     thr.start()
-    machine.ctl.run("generate", *[f"{t/10:.1f}s:ADC_EXT0={3.3 * (t % 100) / 100:.3f}" for t in range(600)],
-                    timeout=900)
+    machine.ctl.run("generate", "ramp", "--from", "0V", "--to", "3.3V", "--duration", "10s",
+                    machine.ctl.name("ADC_EXT0"), timeout=900)
     cap = machine.ctl.capture(evidence.dir / "60s.csv",
                               pins=["PWM0", "CAP0", "TRACE_ADC", "TRACE_SLOW"], duration="60s")
     stop.set()
