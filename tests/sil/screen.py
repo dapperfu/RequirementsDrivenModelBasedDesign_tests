@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -41,18 +42,23 @@ class Screen:
         return self
 
     def __exit__(self, *exc) -> None:
-        for p in self.procs + [self.xvfb]:
+        # tools run in their own process group: devkit-sil's QEMU child
+        # would otherwise outlive it and keep answering on the vcan
+        for p in self.procs:
             if p.poll() is None:
-                p.terminate()
-        for p in self.procs + [self.xvfb]:
+                os.killpg(p.pid, signal.SIGTERM)
+        for p in self.procs:
             try:
                 p.wait(5)
             except subprocess.TimeoutExpired:
-                p.kill()
+                os.killpg(p.pid, signal.SIGKILL)
+        self.xvfb.terminate()
+        self.xvfb.wait(5)
 
     def launch(self, argv: list[str], log: Path, wait_title: str | None = None,
                timeout: float = 20.0) -> subprocess.Popen:
-        p = subprocess.Popen(argv, env=self.env, stdout=log.open("w"), stderr=subprocess.STDOUT)
+        p = subprocess.Popen(argv, env=self.env, stdout=log.open("w"), stderr=subprocess.STDOUT,
+                             start_new_session=True)
         self.procs.append(p)
         if wait_title:
             self.wait_window(wait_title, timeout)
